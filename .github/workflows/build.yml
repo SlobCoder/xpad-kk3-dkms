@@ -97,14 +97,8 @@ jobs:
     steps:
       - name: Configure CachyOS repo and install Clang kernel headers
         run: |
-          cat <<'EOF' >> /etc/pacman.conf
-
-          [cachyos]
-          SigLevel = Never
-          Server = https://cdn77.cachyos.org/repo/$arch/$repo
-          Server = https://us.cachyos.org/repo/$arch/$repo
-          EOF
-          pacman -Syu --noconfirm --needed linux-cachyos-headers clang lld llvm make kmod pahole
+          sed -i '/^\[core\]/i [cachyos]\nSigLevel = Never\nServer = https://cdn77.cachyos.org/repo/$arch/$repo\nServer = https://us.cachyos.org/repo/$arch/$repo\n' /etc/pacman.conf
+          pacman -Syu --noconfirm --needed mkinitcpio linux-cachyos-headers clang lld llvm make kmod cachyos/pahole
 
       - uses: actions/checkout@v4
 
@@ -136,7 +130,7 @@ jobs:
       - name: Install Debian packaging tools
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends debhelper dh-dkms dpkg-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential debhelper dh-dkms dpkg-dev
 
       - uses: actions/checkout@v4
 
