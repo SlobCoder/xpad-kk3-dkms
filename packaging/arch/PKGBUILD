@@ -9,9 +9,8 @@ license=('GPL-2.0-or-later')
 depends=('dkms')
 provides=('xpad-dkms')
 conflicts=('xpad-dkms' 'xpad-noone-dkms')
-# Run `updpkgsums` after pushing tag v${pkgver} to GitHub.
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('c9db6d526b0a0f85c5077dc52ce08e5db5a9d787e56838f5bba443cc9bd3485d')
 
 package() {
   local src="${srcdir}/${pkgname}-${pkgver}"
