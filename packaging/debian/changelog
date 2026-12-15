@@ -1,0 +1,5 @@
+xpad-kk3-dkms (0.1.0) unstable; urgency=medium
+
+  * Initial release with GuliKit KK3 Max wired USB Xbox 360 packet filter.
+
+ -- SlobCoder <slobcoder@slobcompany.com>  Tue, 15 Dec 2026 15:20:00 +0100

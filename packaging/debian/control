@@ -1,0 +1,20 @@
+Source: xpad-kk3-dkms
+Section: kernel
+Priority: optional
+Maintainer: SlobCoder <slobcoder@slobcompany.com>
+Build-Depends: debhelper-compat (= 13), dh-dkms
+Standards-Version: 4.6.2
+Homepage: https://github.com/SlobCoder/xpad-kk3-dkms
+Rules-Requires-Root: no
+
+Package: xpad-kk3-dkms
+Architecture: all
+Depends: ${misc:Depends}, dkms
+Provides: xpad-dkms
+Conflicts: xpad-dkms, xpad-noone-dkms
+Replaces: xpad-dkms, xpad-noone-dkms
+Description: Patched Linux xpad DKMS driver for GuliKit KK3 Max
+ Out-of-tree DKMS build of the Linux Xbox gamepad driver (`xpad`) based on
+ paroj/xpad, adding packet-header (0x00 0x14) and length (>= 20 bytes)
+ validation for wired Xbox 360 (`XTYPE_XBOX360`) reports to eliminate phantom
+ inputs on GuliKit KK3 Max controllers over USB.

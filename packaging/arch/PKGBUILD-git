@@ -1,0 +1,36 @@
+# Maintainer: SlobCoder <slobcoder@slobcompany.com>
+pkgname=xpad-kk3-dkms-git
+_pkgname=xpad-kk3-dkms
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Patched Linux xpad DKMS driver fixing GuliKit KK3 Max wired USB phantom inputs (git)"
+arch=('any')
+url="https://github.com/SlobCoder/xpad-kk3-dkms"
+license=('GPL-2.0-or-later')
+depends=('dkms')
+makedepends=('git')
+provides=('xpad-kk3-dkms' 'xpad-dkms')
+conflicts=('xpad-kk3-dkms' 'xpad-dkms' 'xpad-noone-dkms')
+source=("${_pkgname}::git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "${srcdir}/${_pkgname}"
+  if git describe --long --tags --abbrev=7 >/dev/null 2>&1; then
+    git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  else
+    printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+package() {
+  local src="${srcdir}/${_pkgname}"
+  local dest="${pkgdir}/usr/src/xpad-kk3-${pkgver}"
+
+  install -Dm644 "${src}/xpad.c" "${dest}/xpad.c"
+  install -Dm644 "${src}/Kbuild" "${dest}/Kbuild"
+  install -Dm644 "${src}/Makefile" "${dest}/Makefile"
+  install -Dm644 "${src}/dkms.conf" "${dest}/dkms.conf"
+  sed -i "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"${pkgver}\"/" "${dest}/dkms.conf"
+  install -Dm644 "${src}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
