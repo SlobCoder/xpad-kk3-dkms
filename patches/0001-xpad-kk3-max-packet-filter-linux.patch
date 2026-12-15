@@ -1,0 +1,69 @@
+From: SlobCoder <slobcoder@slobcompany.com>
+Subject: [PATCH] Input: xpad - validate Xbox 360 wired header and length against phantom inputs
+
+Third-party wired Xbox 360 controllers such as the GuliKit KK3 Max
+(USB 045e:028e, XTYPE_XBOX360) intermittently emit status/vendor packets
+whose first byte is 0x00, while data[1] != 0x14 (and sometimes fewer
+than 20 bytes). Because xpad360_process_packet() only checks data[0] != 0x00,
+those non-input reports are decoded as phantom button presses, trigger
+activations, and stick movements (see paroj/xpad#280, ValveSoftware/SteamOS#1451).
+
+Guard XTYPE_XBOX360 packets on urb->actual_length >= 20 in xpad_irq_in()
+and reject XTYPE_XBOX360 packets where data[1] != 0x14 in
+xpad360_process_packet(). Restrict the header length-byte check to
+XTYPE_XBOX360 so Xbox 360 Wireless receiver reports (XTYPE_XBOX360W,
+19-byte 0x00 0x13 reports) remain unaffected. Add an optional runtime
+`log_dropped` module parameter to aid diagnostics.
+
+Signed-off-by: SlobCoder <slobcoder@slobcompany.com>
+---
+ drivers/input/joystick/xpad.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+--- a/drivers/input/joystick/xpad.c
++++ b/drivers/input/joystick/xpad.c
+@@ -88,6 +88,10 @@
+ static bool auto_poweroff = true;
+ module_param(auto_poweroff, bool, S_IWUSR | S_IRUGO);
+ MODULE_PARM_DESC(auto_poweroff, "Power off wireless controllers on suspend");
++
++static bool log_dropped;
++module_param(log_dropped, bool, 0644);
++MODULE_PARM_DESC(log_dropped, "Log dropped malformed Xbox 360 packets (rate-limited)");
+ 
+ static const struct xpad_device {
+ 	u16 idVendor;
+@@ -889,9 +893,15 @@
+ static void xpad360_process_packet(struct usb_xpad *xpad, struct input_dev *dev,
+ 				   u16 cmd, unsigned char *data)
+ {
+-	/* valid pad data */
+-	if (data[0] != 0x00)
++	/* valid pad data: wired Xbox 360 input reports always have 0x00 0x14 header */
++	if (data[0] != 0x00 ||
++	    (xpad->xtype == XTYPE_XBOX360 && data[1] != 0x14)) {
++		if (log_dropped)
++			dev_info_ratelimited(&xpad->intf->dev,
++					     "xpad: dropped non-input X360 packet (hdr %02x %02x)\n",
++					     data[0], data[1]);
+ 		return;
++	}
+ 
+ 	/* digital pad */
+ 	if (xpad->mapping & MAP_DPAD_TO_BUTTONS) {
+@@ -1250,8 +1260,15 @@
+ 	switch (xpad->xtype) {
+ 	case XTYPE_XBOX360:
++		if (urb->actual_length < 20) {
++			if (log_dropped)
++				dev_info_ratelimited(dev,
++						     "xpad: dropped short X360 packet (len %u)\n",
++						     urb->actual_length);
++			break;
++		}
+ 		xpad360_process_packet(xpad, xpad->dev, 0, xpad->idata);
+ 		break;
+ 	case XTYPE_XBOX360W:
+ 		xpad360w_process_packet(xpad, 0, xpad->idata);
+ 		break;
+ 	case XTYPE_XBOXONE:

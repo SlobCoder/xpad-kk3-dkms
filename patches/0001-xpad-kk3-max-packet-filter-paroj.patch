@@ -1,0 +1,90 @@
+From: SlobCoder <slobcoder@slobcompany.com>
+Subject: [PATCH] Validate XTYPE_XBOX360 packet length and 0x14 header (KK3 Max fix)
+
+Based on upstream paroj/xpad commit 574ae4ee61f5b460eec5238c874228f4d55211f4.
+Rejects malformed wired Xbox 360 packets (< 20 bytes or data[1] != 0x14)
+that trigger phantom inputs on controllers such as GuliKit KK3 Max
+(paroj/xpad#280, ValveSoftware/SteamOS#1451), while leaving XTYPE_XBOX360W
+(0x00 0x13 19-byte reports) untouched. Adds optional `log_dropped` module
+parameter and fixes -Wimplicit-fallthrough in xpad_set_up_abs().
+
+Signed-off-by: SlobCoder <slobcoder@slobcompany.com>
+---
+--- a/xpad.c
++++ b/xpad.c
+@@ -72,6 +72,11 @@
+ #define kmalloc_obj(VAR_OR_TYPE) kmalloc(sizeof(VAR_OR_TYPE), GFP_KERNEL)
+ #endif
+ 
++// fallthrough pseudo-keyword was added in 5.4
++#ifndef fallthrough
++#define fallthrough do {} while (0)
++#endif
++
+ #define XPAD_PKT_LEN 64
+ 
+ /* The Guitar Hero Live (GHL) Xbox One dongles require a poke 
+@@ -136,6 +141,10 @@
+ module_param(auto_poweroff, bool, S_IWUSR | S_IRUGO);
+ MODULE_PARM_DESC(auto_poweroff, "Power off wireless controllers on suspend");
+ 
++static bool log_dropped;
++module_param(log_dropped, bool, 0644);
++MODULE_PARM_DESC(log_dropped, "Log dropped malformed Xbox 360 packets (rate-limited)");
++
+ static const struct xpad_device {
+ 	u16 idVendor;
+ 	u16 idProduct;
+@@ -1014,9 +1023,15 @@
+ static void xpad360_process_packet(struct usb_xpad *xpad, struct input_dev *dev,
+ 				   u16 cmd, unsigned char *data)
+ {
+-	/* valid pad data */
+-	if (data[0] != 0x00)
++	/* valid pad data: wired Xbox 360 input reports always have 0x00 0x14 header */
++	if (data[0] != 0x00 ||
++	    (xpad->xtype == XTYPE_XBOX360 && data[1] != 0x14)) {
++		if (log_dropped)
++			dev_info_ratelimited(&xpad->intf->dev,
++					     "xpad-kk3: dropped non-input X360 packet (hdr %02x %02x)\n",
++					     data[0], data[1]);
+ 		return;
++	}
+ 
+ 	/* digital pad */
+ 	if (xpad->mapping & MAP_DPAD_TO_BUTTONS) {
+@@ -1433,6 +1448,13 @@
+ 
+ 	switch (xpad->xtype) {
+ 	case XTYPE_XBOX360:
++		if (urb->actual_length < 20) {
++			if (log_dropped)
++				dev_info_ratelimited(dev,
++						     "xpad-kk3: dropped short X360 packet (len %u)\n",
++						     urb->actual_length);
++			break;
++		}
+ 		xpad360_process_packet(xpad, xpad->dev, 0, xpad->idata);
+ 		break;
+ 	case XTYPE_XBOX360W:
+@@ -2235,6 +2257,7 @@
+ 			input_set_abs_params(input_dev, abs, -32767, 32767, 0, 0);
+ 			break;
+ 		}
++		fallthrough;
+ 	case ABS_RX:
+ 	case ABS_RY:	/* the two sticks */
+ 		input_set_abs_params(input_dev, abs, -32768, 32767, 16, 128);
+@@ -2245,6 +2268,7 @@
+ 			input_set_abs_params(input_dev, abs, -32767, 32767, 0, 0);
+ 			break;
+ 		}
++		fallthrough;
+ 	case ABS_RZ:	/* the triggers (if mapped to axes) */
+ 		if (xpad->xtype == XTYPE_XBOXONE) {
+ 			/* GHL Whammy bar */
+@@ -2688,3 +2712,4 @@
+ MODULE_AUTHOR("Marko Friedemann <mfr@bmx-chemnitz.de>");
+ MODULE_DESCRIPTION("Xbox pad driver");
+ MODULE_LICENSE("GPL");
++MODULE_VERSION("0.1.0-kk3");
