@@ -1,0 +1,195 @@
+name: Build and Package
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Bash syntax and ShellCheck
+        run: |
+          bash -n install.sh uninstall.sh dkms.conf packaging/arch/PKGBUILD packaging/arch/PKGBUILD-git
+          shellcheck install.sh uninstall.sh
+          shellcheck -s bash -e SC2034,SC2154,SC2164 dkms.conf packaging/arch/PKGBUILD packaging/arch/PKGBUILD-git
+
+  build-matrix:
+    name: Build (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu-22.04
+            container: ubuntu:22.04
+            setup: |
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                linux-headers-generic build-essential kmod
+          - distro: ubuntu-24.04
+            container: ubuntu:24.04
+            setup: |
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                linux-headers-generic build-essential kmod
+          - distro: debian-12
+            container: debian:12
+            setup: |
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                linux-headers-amd64 build-essential kmod
+          - distro: debian-13
+            container: debian:13
+            setup: |
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                linux-headers-amd64 build-essential kmod
+          - distro: fedora-latest
+            container: fedora:latest
+            setup: |
+              dnf install -y kernel-devel gcc make kmod
+          - distro: archlinux-latest
+            container: archlinux:latest
+            setup: |
+              pacman -Syu --noconfirm --needed linux-headers base-devel kmod
+    container:
+      image: ${{ matrix.container }}
+    steps:
+      - name: Install kernel headers and build dependencies
+        run: |
+          ${{ matrix.setup }}
+
+      - uses: actions/checkout@v4
+
+      - name: Build module and verify modinfo
+        run: |
+          KDIR=""
+          for d in /lib/modules/*/build /usr/src/kernels/* /usr/src/linux-headers-*-generic /usr/src/linux-headers-*-amd64; do
+            if [ -f "$d/Makefile" ]; then
+              KDIR="$d"
+              break
+            fi
+          done
+          if [ -z "$KDIR" ]; then
+            echo "No kernel header tree found" >&2
+            exit 1
+          fi
+          echo "Using KDIR=$KDIR"
+          make KDIR="$KDIR"
+          PATH="$PATH:/sbin:/usr/sbin" modinfo xpad.ko
+          PATH="$PATH:/sbin:/usr/sbin" modinfo xpad.ko | grep -q '0\.1\.0-kk3'
+          PATH="$PATH:/sbin:/usr/sbin" modinfo xpad.ko | grep -q 'log_dropped'
+
+  build-cachyos-clang:
+    name: Build (CachyOS Clang/LLVM)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Configure CachyOS repo and install Clang kernel headers
+        run: |
+          cat <<'EOF' >> /etc/pacman.conf
+
+          [cachyos]
+          SigLevel = Never
+          Server = https://cdn77.cachyos.org/repo/$arch/$repo
+          Server = https://us.cachyos.org/repo/$arch/$repo
+          EOF
+          pacman -Syu --noconfirm --needed linux-cachyos-headers clang lld llvm make kmod pahole
+
+      - uses: actions/checkout@v4
+
+      - name: Build module with auto-detected LLVM=1
+        run: |
+          KDIR=""
+          for d in /lib/modules/*cachyos*/build; do
+            if [ -f "$d/Makefile" ]; then
+              KDIR="$d"
+              break
+            fi
+          done
+          if [ -z "$KDIR" ]; then
+            echo "No CachyOS kernel header tree found" >&2
+            exit 1
+          fi
+          grep -q '^CONFIG_CC_IS_CLANG=y' "$KDIR/.config"
+          echo "Using Clang-built KDIR=$KDIR"
+          make KDIR="$KDIR"
+          PATH="$PATH:/sbin:/usr/sbin" modinfo xpad.ko
+          PATH="$PATH:/sbin:/usr/sbin" modinfo xpad.ko | grep -q '0\.1\.0-kk3'
+          PATH="$PATH:/sbin:/usr/sbin" modinfo xpad.ko | grep -q 'log_dropped'
+
+  package-deb:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+    steps:
+      - name: Install Debian packaging tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends debhelper dh-dkms dpkg-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Build .deb package
+        run: |
+          cp -a packaging/debian debian
+          dpkg-buildpackage -us -uc -b
+          mkdir -p dist
+          cp -v ../xpad-kk3-dkms_*.deb dist/
+          dpkg -I dist/xpad-kk3-dkms_*.deb
+          dpkg -c dist/xpad-kk3-dkms_*.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: dist/*.deb
+
+  package-rpm:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+    steps:
+      - name: Install RPM packaging tools
+        run: |
+          dnf install -y rpm-build tar gzip
+
+      - uses: actions/checkout@v4
+
+      - name: Build .rpm package
+        run: |
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS} dist
+          tar --exclude='.git' --exclude='.jj' --transform 's,^\.,xpad-kk3-dkms-0.1.0,' -czf ~/rpmbuild/SOURCES/xpad-kk3-dkms-0.1.0.tar.gz .
+          rpmbuild -bb packaging/rpm/xpad-kk3-dkms.spec
+          cp -v ~/rpmbuild/RPMS/noarch/xpad-kk3-dkms-*.rpm dist/
+          rpm -qlp dist/xpad-kk3-dkms-*.rpm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: dist/*.rpm
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [lint, build-matrix, package-deb, package-rpm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
