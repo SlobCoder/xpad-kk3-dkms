@@ -1,0 +1,41 @@
+# Kbuild artifacts
+*.o
+.*.o
+*.ko
+*.ko.*
+*.mod
+*.mod.c
+*.mod.o
+.*.cmd
+Module.symvers
+modules.order
+.tmp_versions/
+.Module.symvers.cmd
+.modules.order.cmd
+
+# Arch Linux makepkg / source archives
+/pkg/
+/src/
+*.pkg.tar.*
+*.tar.gz
+
+# Debian / Ubuntu packaging artifacts (keep packaging/debian/ tracked)
+/debian/
+*.deb
+*.buildinfo
+*.changes
+*.dsc
+*.tar.xz
+
+# RPM build artifacts
+*.rpm
+/rpmbuild/
+
+# Nix build outputs
+/result
+/result-*
+
+# Editor temporary files
+*.swp
+*.swo
+*~
