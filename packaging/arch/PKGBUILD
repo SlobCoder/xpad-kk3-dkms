@@ -10,7 +10,7 @@ depends=('dkms')
 provides=('xpad-dkms')
 conflicts=('xpad-dkms' 'xpad-noone-dkms')
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('c9db6d526b0a0f85c5077dc52ce08e5db5a9d787e56838f5bba443cc9bd3485d')
+sha256sums=('65c30446f564faa4f970c6e117f0dbebca5b51a58013dbaf01da93d6256b4768')
 
 package() {
   local src="${srcdir}/${pkgname}-${pkgver}"
